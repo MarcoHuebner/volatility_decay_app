@@ -84,8 +84,33 @@ def leveraged_return_mesh(
     return np.round(mesh * 100, 2)
 
 
-def gmean(x: float, time_window: int = 1, days_in_year: int = 365):
+def gmean(
+    x: float, time_window: int = 1, days_in_year: int = constants.trading_days
+) -> float:
+    """
+    Convert a yearly rate into the geometric rate for a time window.
+
+    :param x: float, yearly rate (e.g. 0.03 for 3%)
+    :param time_window: int, length of the time window in days
+    :param days_in_year: int, days per year - trading days by default, since all
+                         callers work on daily (trading day) return series
+    :return: float, rate for the time window
+    """
     return (x + 1) ** (time_window / days_in_year) - 1
+
+
+def apply_capital_gains_tax(
+    returns: list[float],
+    tax_rate: float = constants.capital_gains_tax + constants.solidarity_surcharge,
+) -> list[float]:
+    """
+    Apply capital gains tax to the profitable trades (losses remain untaxed).
+
+    :param returns: list[float], returns per trade in percent
+    :param tax_rate: float, total tax rate on gains
+    :return: list[float], returns after tax
+    """
+    return [r if r < 0 else r * (1 - tax_rate) for r in returns]
 
 
 def performance_cumprod(returns: pd.Series | pd.DataFrame) -> float | pd.Series:
@@ -145,9 +170,11 @@ def plot_earnings_dates(
     :param fig: go.Figure, the plotly figure
     :return: go.Figure, the updated plotly figure
     """
-    validate_inputs(earnings.index)
+    # only the dates (index) are used - the values (e.g. EPS) are NaN for future dates
+    dates = earnings.index.dropna()
+    if dates.empty:
+        return fig
     # filter earnings dates to the last year and the next 90 days
-    dates = earnings.index
     current_date = reference_data.index[-1]
     start_date = current_date - timedelta(days=365)
     end_date = current_date + timedelta(days=90)

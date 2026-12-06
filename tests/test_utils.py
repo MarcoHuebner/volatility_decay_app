@@ -1,10 +1,15 @@
+import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
 import pytest
 
+from vol_decay import constants
 from vol_decay.utils.utils import (
+    apply_capital_gains_tax,
     gmean,
     leveraged_return,
     performance_cumprod,
+    plot_earnings_dates,
     validate_inputs,
 )
 
@@ -134,3 +139,32 @@ def test_cumulative_product_empty_input():
             ValueError, match="The input data contains missing values or is empty."
         ):
             performance_cumprod(data)
+
+
+def test_gmean_defaults_to_trading_days():
+    assert gmean(0.1) == pytest.approx(gmean(0.1, 1, constants.trading_days))
+
+
+def test_apply_capital_gains_tax_only_taxes_gains():
+    rate = constants.capital_gains_tax + constants.solidarity_surcharge
+    assert apply_capital_gains_tax([10.0, 0.0, -5.0]) == pytest.approx(
+        [10.0 * (1 - rate), 0.0, -5.0]
+    )
+
+
+def test_plot_earnings_dates_handles_upcoming_dates_without_eps():
+    price = pd.Series(
+        1.0, index=pd.bdate_range(end="2026-11-30", periods=300, tz="America/New_York")
+    )
+    dates = pd.to_datetime(["2026-05-01", "2026-08-01", "2027-01-15"]).tz_localize(
+        "America/New_York"
+    )
+    earnings = pd.Series([1.0, 1.1, np.nan], index=dates)  # future EPS is NaN
+    fig = plot_earnings_dates(earnings, price, go.Figure())
+    assert len(fig.layout.shapes) == 3
+
+
+def test_plot_earnings_dates_with_no_dates_returns_figure_unchanged():
+    price = pd.Series(1.0, index=pd.bdate_range(end="2026-11-30", periods=10))
+    fig = plot_earnings_dates(pd.Series(dtype="float64"), price, go.Figure())
+    assert len(fig.data) == 0
