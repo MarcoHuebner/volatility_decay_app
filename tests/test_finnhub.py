@@ -8,6 +8,7 @@ import pytest
 
 from tests.conftest import make_ohlcv
 from vol_decay.utils import data_and_forecast as daf
+from vol_decay.utils import finnhub_provider as fhp
 
 
 class AccessDenied(Exception):
@@ -52,7 +53,7 @@ class FakeFinnhubClient:
 @pytest.fixture
 def fake_client(monkeypatch):
     client = FakeFinnhubClient()
-    monkeypatch.setattr(daf, "finnhub_client", lambda: client)
+    monkeypatch.setattr(fhp, "finnhub_client", lambda: client)
     return client
 
 
@@ -66,7 +67,7 @@ def test_provider_switch(monkeypatch, fake_client):
 
 
 def test_fetch_ticker_data_finnhub_matches_yfinance_shape(fake_client):
-    result = daf.fetch_ticker_data_finnhub("aapl")
+    result = fhp.fetch_ticker_data_finnhub("aapl")
     assert set(result) == {
         "name",
         "price",
@@ -86,23 +87,23 @@ def test_fetch_ticker_data_finnhub_matches_yfinance_shape(fake_client):
 
 def test_unknown_symbol_and_missing_plan_access(fake_client):
     with pytest.raises(ValueError, match="not found"):
-        daf.fetch_ticker_data_finnhub("UNKNOWN")
+        fhp.fetch_ticker_data_finnhub("UNKNOWN")
     fake_client.candles_error = AccessDenied("You don't have access to this resource.")
     with pytest.raises(ValueError, match="does not include historical daily candles"):
-        daf.fetch_ticker_data_finnhub("AAPL")
+        fhp.fetch_ticker_data_finnhub("AAPL")
 
 
 def test_missing_api_key(monkeypatch):
-    monkeypatch.setattr(daf, "get_setting", lambda name: None)
+    monkeypatch.setattr(fhp, "get_setting", lambda name: None)
     with pytest.raises(ValueError, match="FINNHUB_API_KEY"):
-        daf.get_api_key()
+        fhp.get_api_key()
 
 
 def test_download_universe_finnhub(monkeypatch, fake_client):
     fake_client.n_days = 63
-    monkeypatch.setattr(daf, "read_symbols", lambda: ["AAA", "UNKNOWN", "BBB"])
-    monkeypatch.setattr(daf.time, "sleep", lambda seconds: None)
-    universe = daf.download_universe_finnhub()
+    monkeypatch.setattr(fhp, "read_symbols", lambda: ["AAA", "UNKNOWN", "BBB"])
+    monkeypatch.setattr(fhp.time, "sleep", lambda seconds: None)
+    universe = fhp.download_universe_finnhub()
     assert sorted(universe["Close"].columns) == ["AAA", "BBB"]
     assert set(universe.columns.get_level_values(0)) == {
         "Open",
@@ -115,10 +116,10 @@ def test_download_universe_finnhub(monkeypatch, fake_client):
 
 def test_download_universe_finnhub_stops_without_plan_access(monkeypatch, fake_client):
     fake_client.candles_error = AccessDenied("no access")
-    monkeypatch.setattr(daf, "read_symbols", lambda: ["AAA", "BBB", "CCC"])
-    monkeypatch.setattr(daf.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(fhp, "read_symbols", lambda: ["AAA", "BBB", "CCC"])
+    monkeypatch.setattr(fhp.time, "sleep", lambda seconds: None)
     with pytest.raises(ValueError, match="does not include historical daily candles"):
-        daf.download_universe_finnhub()
+        fhp.download_universe_finnhub()
     assert fake_client.candle_calls == 1
 
 
@@ -127,5 +128,5 @@ def test_earnings_errors_are_ignored(fake_client):
         raise RuntimeError("rate limited")
 
     fake_client.earnings_calendar = broken
-    assert daf.fetch_earnings_dates_finnhub(fake_client, "AAPL") is None
-    assert isinstance(daf.fetch_ticker_data_finnhub("AAPL")["price"], pd.Series)
+    assert fhp.fetch_earnings_dates_finnhub(fake_client, "AAPL") is None
+    assert isinstance(fhp.fetch_ticker_data_finnhub("AAPL")["price"], pd.Series)

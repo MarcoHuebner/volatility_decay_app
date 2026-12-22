@@ -10,6 +10,10 @@ This project contains visualizations of the volatility decay phenomenon as well 
 
 Install the runtime requirements via `pip install -r requirements.txt` (Streamlit Community Cloud uses this file to build the app) and start the app with `streamlit run volatility_decay_app.py`. For development, install `requirements-dev.txt` instead, which adds `pytest` and `ruff`; run the (offline) test suite with `pytest tests/` and the linter with `ruff check .`. Streamlit settings (security defaults, error display, telemetry) live in `.streamlit/config.toml`.
 
-Market data comes from Yahoo Finance via `yfinance` by default. To use [Finnhub](https://finnhub.io) instead, set `VOL_DECAY_DATA_PROVIDER=finnhub` and `FINNHUB_API_KEY=...` as environment variables, in a local `.env` file (never committed) or in the Streamlit secrets. Note that Finnhub's free plan does not include the historical daily candles the app needs, so this provider requires a paid plan; the app shows a corresponding message otherwise.
+Market data comes from Yahoo Finance via `yfinance`, which is the default and needs no configuration.
+
+### Optional: Finnhub data provider
+
+The repository also contains an optional [Finnhub](https://finnhub.io) provider (`vol_decay/utils/finnhub_provider.py`), which is neither installed nor imported by default. To use it, install `requirements-finnhub.txt` and set `VOL_DECAY_DATA_PROVIDER=finnhub` and `FINNHUB_API_KEY=...` as environment variables, in a local `.env` file (never committed) or in the Streamlit secrets. Note that Finnhub's free plan does not include the historical daily candles the app needs, so this provider requires a paid plan; the app shows a corresponding message otherwise.
 
 For Dash, the additional requirements are given in the initial docstring, along with CSS assets in the `assets` folder. For updating the list of currently tradeable assets using TradeRepublic, the `tr_export.py` script can be used, which further requires `selenium` (as stated in the docstring).
