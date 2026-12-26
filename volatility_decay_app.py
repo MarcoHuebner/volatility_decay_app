@@ -20,14 +20,16 @@ import pandas as pd
 import streamlit as st
 
 from vol_decay import constants
-from vol_decay.investments import (
-    compute_median_return_grid,
-    get_derivatives_data,
-    get_ticker_metrics,
+from vol_decay.investment_plots import (
     median_return_heatmap_plot,
     update_derivates_calibration_plot,
     update_derivatives_performance_plot,
     update_ticker_plot,
+)
+from vol_decay.investments import (
+    compute_median_return_grid,
+    get_derivatives_data,
+    get_ticker_metrics,
 )
 from vol_decay.kelly_theory import update_kelly_plot, update_plot, update_result
 from vol_decay.stock_screener import (
@@ -352,7 +354,7 @@ def render_investments_tab(risk_free_rate: float) -> None:
 
     try:
         # Calculate the performance of the derivatives
-        data_dict = get_derivatives_data(
+        derivatives = get_derivatives_data(
             ticker_symbol,
             risk_free_rate,
             derivative_leverage,
@@ -364,13 +366,13 @@ def render_investments_tab(risk_free_rate: float) -> None:
             include_tax,
         )
         derivates_fig = update_derivatives_performance_plot(
-            data_dict,
+            derivatives,
             derivative_leverage,
             holding_period,
             leverage_signal,
         )
         calibration_fig = update_derivates_calibration_plot(
-            data_dict, derivative_leverage, holding_period
+            derivatives, derivative_leverage, holding_period
         )
     except Exception as err:
         show_data_error(
@@ -381,12 +383,12 @@ def render_investments_tab(risk_free_rate: float) -> None:
     # Display aggregated statistics of the derivatives
     st.write(
         f"Win ratio over the past {constants.five_years} trading days (KO / Factor):"
-        + f" {data_dict['win_ratio_ko']:.1f}%/ {data_dict['win_ratio_f']:.1f}%."
+        + f" {derivatives.stats_knockout.win_ratio:.1f}%/ {derivatives.stats_factor.win_ratio:.1f}%."
         + " Average risk (loss) vs. average reward (win) per trade over the past"
         + f" {constants.five_years} trading days (KO/ Factor):"
-        + f" 1:{data_dict['reward_ko']:.2f}/ 1:{data_dict['reward_f']:.2f}"
+        + f" 1:{derivatives.stats_knockout.reward:.2f}/ 1:{derivatives.stats_factor.reward:.2f}"
         + r" (take the inverse of this ratio as an estimate for $b$ in the Kelly formula)."
-        + f" Statistics are based on {data_dict['n_completed']} completed trades;"
+        + f" Statistics are based on {derivatives.n_completed} completed trades;"
         + " trades within the last holding period are still open and excluded."
     )
     st.plotly_chart(derivates_fig)
@@ -416,7 +418,7 @@ def render_investments_tab(risk_free_rate: float) -> None:
             f"Could not compute the median returns for '{ticker_symbol}'", err
         )
         return
-    if not grid["n_trades"].any():
+    if not grid.n_trades.any():
         st.info("No completed trades for the current Kelly leverage signal.")
         return
     st.plotly_chart(median_return_heatmap_plot(grid))

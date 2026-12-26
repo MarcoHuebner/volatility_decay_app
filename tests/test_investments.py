@@ -8,24 +8,13 @@ from vol_decay.investments import InvestmentData
 
 
 @pytest.fixture
-def mock_data():
-    return {
-        "price": pd.Series(np.random.randn(100)),
-        "low": pd.Series(np.random.randn(100)),
-        "earnings": {"Reported EPS": pd.Series(np.random.randn(10))},
-    }
-
-
-@pytest.fixture
-def investment_data():
+def investment_data(fake_yfinance):
     return InvestmentData("AAPL", 2.0)
 
 
 def test_initialization(investment_data):
     assert investment_data.ticker == "AAPL"
     assert investment_data.risk_free_rate_for_ticker == 2.0
-
-    print(investment_data.result_dict.keys())
 
     # check if result_dict contains the expected keys
     expected_keys = [

@@ -118,7 +118,8 @@ def fake_yfinance(monkeypatch):
         "vol_decay.utils.data_and_forecast.yfinance.download",
         lambda symbols, **kwargs: make_universe(),
     )
-    monkeypatch.setattr(
-        "vol_decay.investments.get_prophet_forecast", fake_prophet_forecast
-    )
+    for module in ("investments", "investment_plots"):
+        monkeypatch.setattr(
+            f"vol_decay.{module}.get_prophet_forecast", fake_prophet_forecast
+        )
     return tickers

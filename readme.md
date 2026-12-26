@@ -16,4 +16,10 @@ Market data comes from Yahoo Finance via `yfinance`, which is the default and ne
 
 The repository also contains an optional [Finnhub](https://finnhub.io) provider (`vol_decay/utils/finnhub_provider.py`), which is neither installed nor imported by default. To use it, install `requirements-finnhub.txt` and set `VOL_DECAY_DATA_PROVIDER=finnhub` and `FINNHUB_API_KEY=...` as environment variables, in a local `.env` file (never committed) or in the Streamlit secrets. Note that Finnhub's free plan does not include the historical daily candles the app needs, so this provider requires a paid plan; the app shows a corresponding message otherwise.
 
-For Dash, the additional requirements are given in the initial docstring, along with CSS assets in the `assets` folder. For updating the list of currently tradeable assets using TradeRepublic, the `tr_export.py` script can be used, which further requires `selenium` (as stated in the docstring).
+### Legacy Dash app
+
+The initial Dash version is kept for reference in `legacy/volatility_decay_dash_app.py`. It is standalone and not maintained or tested; its requirements are given in the initial docstring.
+
+### Updating the asset list
+
+For updating the list of currently tradeable assets using TradeRepublic, the `tr_export.py` script can be used, which further requires `selenium` (as stated in the docstring).
