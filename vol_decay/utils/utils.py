@@ -100,17 +100,19 @@ def gmean(
 
 
 def apply_capital_gains_tax(
-    returns: list[float],
+    returns: np.ndarray | list[float],
     tax_rate: float = constants.capital_gains_tax + constants.solidarity_surcharge,
-) -> list[float]:
+) -> np.ndarray:
     """
     Apply capital gains tax to the profitable trades (losses remain untaxed).
 
-    :param returns: list[float], returns per trade in percent
-    :param tax_rate: float, total tax rate on gains
-    :return: list[float], returns after tax
+    :param returns: np.ndarray | list[float], returns of the trades (in percent)
+    :param tax_rate: float, tax rate on gains, by default German capital gains tax
+                     incl. solidarity surcharge
+    :return: np.ndarray, returns after tax
     """
-    return [r if r < 0 else r * (1 - tax_rate) for r in returns]
+    returns = np.asarray(returns, dtype=float)
+    return np.where(returns < 0, returns, returns * (1 - tax_rate))
 
 
 def performance_cumprod(returns: pd.Series | pd.DataFrame) -> float | pd.Series:

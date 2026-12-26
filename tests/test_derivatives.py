@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-from numpy.lib.stride_tricks import sliding_window_view
 
 from vol_decay import constants
 from vol_decay.investments import (
@@ -61,34 +60,46 @@ def test_capital_gains_tax_is_applied_exactly_once(fake_yfinance):
 
 @pytest.mark.parametrize("holding_period", [1, 7, 40])
 @pytest.mark.parametrize("leverage", [1.0, 3.0, 15.0])
-def test_batch_returns_match_per_trade_simulation(
-    fake_yfinance, holding_period, leverage
-):
-    # the vectorized heatmap models must reproduce the per-trade product models
+def test_simulated_trades_match_reference_loop(fake_yfinance, holding_period, leverage):
     data = InvestmentData(TICKER, 3.0)
-    dates = np.arange(len(data.pct_change) - holding_period + 1)
-    factor = SimplifiedFactor(3.0, 1.0, holding_period)
-    knockout = SimplifiedKnockout(3.0, 1.0, holding_period)
-    _, expected_lev, expected_ko = simulate_trade_returns(
-        data, dates, holding_period, leverage, factor, knockout
-    )
-    pct, pct_low = data.pct_change.to_numpy(), data.pct_change_low.to_numpy()
     price, low = data.price.to_numpy(), data.low.to_numpy()
-    batch_lev = factor.batch_total_returns(
-        sliding_window_view(pct, holding_period)[dates],
-        sliding_window_view(pct_low, holding_period)[dates],
+    n_days = len(data.pct_change)
+    # every day is a signal, including open trades at the end
+    dates = np.arange(n_days)
+    returns_1x, returns_lev, returns_ko = simulate_trade_returns(
+        data,
+        dates,
+        holding_period,
         leverage,
+        SimplifiedFactor(0.0, 0.0, holding_period),
+        SimplifiedKnockout(0.0, 0.0, holding_period),
     )
-    batch_ko = knockout.batch_total_returns(
-        sliding_window_view(price, holding_period + 1)[dates],
-        sliding_window_view(low, holding_period + 1)[dates],
-        leverage,
-    )
-    np.testing.assert_allclose(batch_lev, expected_lev, atol=1e-9)
-    np.testing.assert_allclose(batch_ko, expected_ko, atol=1e-9)
+    for date in dates:
+        end = min(date + holding_period, n_days)
+        moves = price[date + 1 : end + 1] / price[date:end] - 1
+        low_moves = low[date + 1 : end + 1] / price[date:end] - 1
+        assert returns_1x[date] == pytest.approx((np.prod(1 + moves) - 1) * 100)
+        # factor: leveraged daily moves, total loss on an intra-day knockout
+        expected_f = (
+            -100.0
+            if (low_moves * leverage <= -0.95).any()
+            else (np.prod(1 + moves * leverage) - 1) * 100
+        )
+        assert returns_lev[date] == pytest.approx(expected_f, abs=1e-9)
+        # knockout: price distance to the barrier, total loss once it is touched
+        barrier = price[date] * (1 - 1 / leverage)
+        window = slice(date + 1, end + 1)
+        touched = (np.minimum(price[window], low[window]) <= barrier).any()
+        expected_ko = (
+            -100.0
+            if touched
+            else ((price[end] - barrier) / (price[date] - barrier) - 1) * 100
+        )
+        assert returns_ko[date] == pytest.approx(expected_ko, abs=1e-9)
     if leverage == 15.0 and holding_period > 1:
-        # make sure the knockout branches are exercised as well
-        assert (batch_ko == -100).any()
+        # make sure the knockout branch is exercised as well (factor knockouts need
+        # larger daily drops than the fake data has, see the product unit tests)
+        assert (returns_ko == -100).any()
 
 
 def test_median_return_grid_matches_derivatives_data(fake_yfinance):
