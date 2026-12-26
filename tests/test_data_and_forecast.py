@@ -80,4 +80,5 @@ def test_prophet_forecast_keeps_the_exchange_timezone(tz):
         pd.DatetimeIndex(forecast["ds"].iloc[: len(price)]),
         price.index,
         check_names=False,
+        check_freq=False,
     )

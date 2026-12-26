@@ -10,6 +10,7 @@ from vol_decay.utils.utils import (
     leveraged_return,
     performance_cumprod,
     plot_earnings_dates,
+    plot_title,
     validate_inputs,
 )
 
@@ -168,3 +169,11 @@ def test_plot_earnings_dates_with_no_dates_returns_figure_unchanged():
     price = pd.Series(1.0, index=pd.bdate_range(end="2026-11-30", periods=10))
     fig = plot_earnings_dates(pd.Series(dtype="float64"), price, go.Figure())
     assert len(fig.data) == 0
+
+
+def test_plot_title():
+    main = "<span style='font-size: 24px;'>Main</span>"
+    assert plot_title("Main") == main
+    assert plot_title("Main", "Sub") == (
+        main + "<br><span style='font-size: 16px;'>Sub</span>"
+    )

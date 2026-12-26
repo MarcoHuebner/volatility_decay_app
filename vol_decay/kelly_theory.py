@@ -17,7 +17,7 @@ def update_result(
 ) -> str:
     # display the Kelly Criterion
     kelly_f = kelly_crit(yearly_er, yearly_risk_free, yearly_volatility)
-    return f"#### Ideal Market Exposure: {kelly_f*100:.0f}% ({kelly_f:.2f} leverage factor)"
+    return f"#### Ideal Market Exposure: {kelly_f * 100:.0f}% ({kelly_f:.2f} leverage factor)"
 
 
 # define heatmap marginals (-50% - 50% underlying CAGR, 0-50% annualized volatility)

@@ -12,7 +12,7 @@ from plotly.subplots import make_subplots
 from vol_decay import constants
 from vol_decay.investments import DerivativesData, InvestmentData, MedianReturnGrid
 from vol_decay.utils.data_and_forecast import get_prophet_forecast
-from vol_decay.utils.utils import plot_earnings_dates, xaxis_slider
+from vol_decay.utils.utils import plot_earnings_dates, plot_title, xaxis_slider
 
 # define colours, loosely related to the streamlit default colours
 # https://discuss.streamlit.io/t/access-streamlit-default-color-palette/35737
@@ -152,8 +152,9 @@ def update_ticker_plot(ticker: str, risk_free_rate_for_ticker: float) -> go.Figu
 
     # update layout
     fig.update_layout(
-        title="<span style='font-size: 24px;'>Current Price and"
-        + f" Volatility of {ticker_data.result_dict['name']}</span>",
+        title=plot_title(
+            f"Current Price and Volatility of {ticker_data.result_dict['name']}"
+        ),
         hovermode="x unified",
         yaxis=dict(
             title="Closing Prices",
@@ -330,10 +331,12 @@ def update_derivatives_performance_plot(
 
     # update layout
     fig.update_layout(
-        title=f"<span style='font-size: 24px;'>{name} Derivative Performance</span><br>"
-        + "<span style='font-size: 16px;'>Given a Rolling Kelly Leverage Factor of"
-        + f" {leverage_signal} as Signal - Amount of Signals in the Past"
-        + f" {constants.five_years} Trading Days: {len(dates_iloc)}</span>",
+        title=plot_title(
+            f"{name} Derivative Performance",
+            f"Given a Rolling Kelly Leverage Factor of {leverage_signal} as Signal -"
+            f" Amount of Signals in the Past {constants.five_years} Trading Days:"
+            f" {len(dates_iloc)}",
+        ),
         hovermode="x unified",
         yaxis=dict(
             title="Closing Prices",
@@ -480,9 +483,11 @@ def update_derivates_calibration_plot(
     )
 
     fig.update_layout(
-        title=f"<span style='font-size: 24px;'>{name} Derivative Performance Calibration</span><br>"
-        + "<span style='font-size: 16px;'>Comparison of the Returns of the Underlying"
-        + f" and {leverage}x Factors and Knockouts for {holding_period} Day Time Intervals</span>",
+        title=plot_title(
+            f"{name} Derivative Performance Calibration",
+            f"Comparison of the Returns of the Underlying and {leverage}x Factors and"
+            f" Knockouts for {holding_period} Day Time Intervals",
+        ),
         hovermode="x unified",
         yaxis=dict(
             title=f"{leverage}x Factor and Knockout Returns [%]",
@@ -562,9 +567,10 @@ def median_return_heatmap_plot(grid: MedianReturnGrid) -> go.Figure:
         fig.update_yaxes(title_text="Leverage", row=row, col=1)
     fig.update_xaxes(title_text="Holding Period [Trading Days]", row=3, col=1)
     fig.update_layout(
-        title=f"<span style='font-size: 24px;'>{grid.name} Median Trade Returns</span>"
-        + "<br><span style='font-size: 16px;'>Median Return per Completed Trade by"
-        + " Leverage and Holding Period</span>",
+        title=plot_title(
+            f"{grid.name} Median Trade Returns",
+            "Median Return per Completed Trade by Leverage and Holding Period",
+        ),
         coloraxis=dict(
             colorscale=colorscale,
             cmin=z_min,

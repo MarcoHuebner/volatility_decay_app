@@ -10,7 +10,7 @@ describing the quadratic behaviour:
 - [Blogpost](https://www.afrugaldoctor.com/home/leveraged-etfs-and-volatility-decay-part-2)
 - [(Detailed) Journal Article, also mentioned in the Blogpost](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1664823)
 
-Run locally with `streamlit run volatility_decay_app.py` (requirements: see requirements.txt).
+Run locally with `uv run streamlit run volatility_decay_app.py` (see readme.md).
 
 """
 

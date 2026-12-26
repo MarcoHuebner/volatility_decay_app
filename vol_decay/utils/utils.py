@@ -223,3 +223,11 @@ def plot_earnings_dates(
 threading.Thread(target=repeat_download_universe, daemon=True).start()
 
 download_universe()"""
+
+
+def plot_title(main: str, sub: str | None = None) -> str:
+    """Format a plotly figure title with an optional, smaller subtitle."""
+    title = f"<span style='font-size: 24px;'>{main}</span>"
+    if sub is not None:
+        title += f"<br><span style='font-size: 16px;'>{sub}</span>"
+    return title
