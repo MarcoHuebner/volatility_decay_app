@@ -118,6 +118,28 @@ class SimplifiedFactor(SimpleLeveragedProducts):
 
         return leveraged_daily_returns
 
+    def batch_total_returns(
+        self, daily_returns: np.ndarray, daily_low_returns: np.ndarray, leverage: float
+    ) -> np.ndarray:
+        """
+        Vectorized total returns of many trades at once, identical to
+        performance_cumprod(get_daily_returns(...)) for trades held >= hold_period.
+
+        :param daily_returns: np.ndarray, (n_trades, n_days) underlying returns
+        :param daily_low_returns: np.ndarray, (n_trades, n_days) low returns
+        :param leverage: float, leverage of the factor
+        :return: np.ndarray, (n_trades,) total returns in percent
+        """
+        returns = self._apply_expense_ratio(daily_returns * leverage)
+        knocked_out = ((daily_low_returns * leverage) <= (-1 + 0.05)).any(axis=1)
+        costs = self.rel_transact_costs / self.percent
+        returns[:, 0] -= costs
+        if returns.shape[1] >= self.hold_period:
+            returns[:, -1] -= costs
+        total = (np.prod(1 + returns, axis=1) - 1) * self.percent
+        # a knockout sets every following return to -1, i.e. a total loss
+        return np.where(knocked_out, -self.percent, total)
+
 
 class SimplifiedKnockout(SimpleLeveragedProducts):
     def __init__(
@@ -186,3 +208,34 @@ class SimplifiedKnockout(SimpleLeveragedProducts):
             pct_change = self._apply_transaction_costs(pct_change)
 
         return pd.Series(pct_change, index=price.index[1:])
+
+    def batch_total_returns(
+        self, price: np.ndarray, low_price: np.ndarray, initial_leverage: float
+    ) -> np.ndarray:
+        """
+        Vectorized total returns of many trades at once, identical to
+        performance_cumprod(get_daily_returns(...)) for trades held >= hold_period.
+
+        :param price: np.ndarray, (n_trades, n_days + 1) prices, bought at column 0
+        :param low_price: np.ndarray, (n_trades, n_days + 1) low prices
+        :param initial_leverage: float, initial leverage of the knockout product
+        :return: np.ndarray, (n_trades,) total returns in percent
+        """
+        ko_val = price[:, :1] * (1 - (1 / initial_leverage))
+        pct_change = np.diff(price - ko_val, axis=1) / (price[:, :-1] - ko_val) + gmean(
+            -self.expense_ratio / self.percent
+        )
+        # first knockout event per trade, including intra-day knockouts
+        lows = np.concatenate([price[:, :1], low_price[:, 1:]], axis=1)
+        mask = (price <= ko_val) | (lows <= ko_val)
+        knocked_out = mask.any(axis=1)
+        first = np.argmax(mask, axis=1)
+        # same as get_daily_returns: returns from the knockout index on are -1
+        after_ko = np.arange(pct_change.shape[1]) >= first[:, np.newaxis]
+        pct_change = np.where(knocked_out[:, np.newaxis] & after_ko, -1.0, pct_change)
+        # transaction costs only apply to trades without a knockout
+        costs = np.where(knocked_out, 0.0, self.rel_transact_costs / self.percent)
+        pct_change[:, 0] -= costs
+        if pct_change.shape[1] >= self.hold_period:
+            pct_change[:, -1] -= costs
+        return (np.prod(1 + pct_change, axis=1) - 1) * self.percent

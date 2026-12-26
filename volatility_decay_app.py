@@ -21,8 +21,10 @@ import streamlit as st
 
 from vol_decay import constants
 from vol_decay.investments import (
+    compute_median_return_grid,
     get_derivatives_data,
     get_ticker_metrics,
+    median_return_heatmap_plot,
     update_derivates_calibration_plot,
     update_derivatives_performance_plot,
     update_ticker_plot,
@@ -389,6 +391,35 @@ def render_investments_tab(risk_free_rate: float) -> None:
     )
     st.plotly_chart(derivates_fig)
     st.plotly_chart(calibration_fig)
+
+    # Median returns for all combinations of leverage and holding period
+    st.write("### Which Leverage and Holding Period Worked Best?")
+    st.markdown(
+        "Median return per completed trade for every combination of leverage and"
+        " holding period, using the signal, costs and tax settings above (the"
+        " leverage and holding period sliders are replaced by the axes). Red cells"
+        " lost money in the typical trade; hover over a cell for the number of trades."
+    )
+    try:
+        with st.spinner("Computing median returns..."):
+            grid = compute_median_return_grid(
+                ticker_symbol,
+                risk_free_rate,
+                derivative_expenses,
+                rel_transact_costs,
+                look_back_window,
+                leverage_signal,
+                include_tax,
+            )
+    except Exception as err:
+        show_data_error(
+            f"Could not compute the median returns for '{ticker_symbol}'", err
+        )
+        return
+    if not grid["n_trades"].any():
+        st.info("No completed trades for the current Kelly leverage signal.")
+        return
+    st.plotly_chart(median_return_heatmap_plot(grid))
 
 
 def render_screener_tab(risk_free_rate: float) -> None:

@@ -8,6 +8,8 @@ import math
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import streamlit as st
+from numpy.lib.stride_tricks import sliding_window_view
 from plotly.subplots import make_subplots
 
 from vol_decay import constants
@@ -31,6 +33,10 @@ ST_DARK_BLUE = "#0068c9"
 ST_DARKER_BLUE = "#0054a3"
 ST_RED = "#ff2b2b"
 ST_GREEN = "#21c354"
+
+# default grids for the median return heatmaps
+HEATMAP_LEVERAGES = tuple(float(lev) for lev in range(1, 21))
+HEATMAP_HOLDING_PERIODS = tuple(int(hp) for hp in np.linspace(5, 200, 14))
 
 
 class InvestmentData:
@@ -273,6 +279,51 @@ def get_ticker_metrics(
     }
 
 
+def simulate_trade_returns(
+    ticker_data: InvestmentData,
+    dates_iloc: np.ndarray,
+    holding_period: int,
+    leverage: float,
+    factor: SimplifiedFactor,
+    knockout: SimplifiedKnockout,
+) -> tuple[list[float], list[float], list[float]]:
+    """
+    Simulate one trade per signal date in the underlying, a factor and a knockout
+    product, each held for holding_period trading days.
+
+    :return: tuple, total returns in percent (underlying, factor, knockout)
+    """
+    pct_change, pct_change_low = ticker_data.pct_change, ticker_data.pct_change_low
+    returns_1x = [
+        performance_cumprod(pct_change.iloc[date : date + holding_period])
+        for date in dates_iloc
+    ]
+    returns_lev = [
+        performance_cumprod(
+            factor.get_daily_returns(
+                pct_change.iloc[date : date + holding_period],
+                pct_change_low.iloc[date : date + holding_period],
+                leverage=leverage,
+            )
+        )
+        for date in dates_iloc
+    ]
+    returns_ko = [
+        performance_cumprod(
+            # pct_change.iloc[date] is the return from price.iloc[date] to
+            # price.iloc[date + 1], so the factor above is bought at the close of
+            # price.iloc[date] - buy the knockout at the very same close
+            knockout.get_daily_returns(
+                ticker_data.price.iloc[date : date + holding_period + 1],
+                ticker_data.low.iloc[date : date + holding_period + 1],
+                initial_leverage=leverage,
+            )
+        )
+        for date in dates_iloc
+    ]
+    return returns_1x, returns_lev, returns_ko
+
+
 def get_derivatives_data(
     ticker: str,
     risk_free_rate_for_ticker: float,
@@ -318,36 +369,9 @@ def get_derivatives_data(
         win_ratio_ko, win_ratio_f = 0, 0
         reward_ko, reward_f = 0, 0
     else:
-        # get all possible holding_period day interval returns
-        returns_1x = [
-            performance_cumprod(
-                ticker_data.pct_change.iloc[date : date + holding_period]
-            )
-            for date in dates_iloc
-        ]
-        returns_lev = [
-            performance_cumprod(
-                factor.get_daily_returns(
-                    ticker_data.pct_change.iloc[date : date + holding_period],
-                    ticker_data.pct_change_low.iloc[date : date + holding_period],
-                    leverage=leverage,
-                )
-            )
-            for date in dates_iloc
-        ]
-        returns_ko = [
-            performance_cumprod(
-                # pct_change.iloc[date] is the return from price.iloc[date] to
-                # price.iloc[date + 1], so the factor above is bought at the close of
-                # price.iloc[date] - buy the knockout at the very same close
-                knockout.get_daily_returns(
-                    ticker_data.price.iloc[date : date + holding_period + 1],
-                    ticker_data.low.iloc[date : date + holding_period + 1],
-                    initial_leverage=leverage,
-                )
-            )
-            for date in dates_iloc
-        ]
+        returns_1x, returns_lev, returns_ko = simulate_trade_returns(
+            ticker_data, dates_iloc, holding_period, leverage, factor, knockout
+        )
 
         if include_tax:
             # tax on profits only
@@ -701,6 +725,142 @@ def update_derivates_calibration_plot(
             hoverformat=".2f",
             range=[y_lower_cutoff, y_upper_cutoff],
         ),
+    )
+
+    return fig
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def compute_median_return_grid(
+    ticker: str,
+    risk_free_rate_for_ticker: float,
+    expenses: float,
+    rel_transact_costs: float,
+    time_window: int,
+    leverage_signal: float,
+    include_tax: bool,
+    holding_periods: tuple[int, ...] = HEATMAP_HOLDING_PERIODS,
+    leverages: tuple[float, ...] = HEATMAP_LEVERAGES,
+) -> dict[str, np.ndarray | tuple | str]:
+    """
+    Median trade return of the underlying, factors and knockouts for every
+    combination of holding period and leverage (runtime intensive, hence cached).
+    Uses the same (vectorized) product models and trade alignment as
+    get_derivatives_data, but only completed trades.
+
+    :return: dict, "returns_1x" (n_hp,), "returns_lev" and "returns_ko"
+             (n_lev, n_hp) median returns in percent (NaN without completed trades),
+             "n_trades" (n_hp,), the grids and the name of the asset
+    """
+    ticker_data = InvestmentData(ticker, risk_free_rate_for_ticker)
+    kelly_lev = ticker_data.get_kelly_leverage(time_window)
+    signal_dates = np.where(kelly_lev > leverage_signal)[0]
+    n_days = len(ticker_data.pct_change)
+
+    price = ticker_data.price.to_numpy()
+    low = ticker_data.low.to_numpy()
+    pct_change = ticker_data.pct_change.to_numpy()
+    pct_change_low = ticker_data.pct_change_low.to_numpy()
+
+    def median(returns: np.ndarray) -> np.ndarray:
+        return np.median(returns, axis=-1) if returns.shape[-1] else np.nan
+
+    returns_1x = np.full(len(holding_periods), np.nan)
+    returns_lev = np.full((len(leverages), len(holding_periods)), np.nan)
+    returns_ko = np.full((len(leverages), len(holding_periods)), np.nan)
+    n_trades = np.zeros(len(holding_periods), dtype=int)
+    for j, holding_period in enumerate(holding_periods):
+        # only trades whose holding period has already ended
+        dates = signal_dates[signal_dates + holding_period <= n_days]
+        n_trades[j] = len(dates)
+        if n_trades[j] == 0:
+            continue
+        # (n_trades, holding_period) windows, aligned as in simulate_trade_returns
+        windows = sliding_window_view(pct_change, holding_period)[dates]
+        windows_low = sliding_window_view(pct_change_low, holding_period)[dates]
+        price_windows = sliding_window_view(price, holding_period + 1)[dates]
+        low_windows = sliding_window_view(low, holding_period + 1)[dates]
+
+        returns_1x[j] = median((np.prod(1 + windows, axis=1) - 1) * 100)
+        factor = SimplifiedFactor(expenses, rel_transact_costs, holding_period)
+        knockout = SimplifiedKnockout(expenses, rel_transact_costs, holding_period)
+        for i, leverage in enumerate(leverages):
+            r_lev = factor.batch_total_returns(windows, windows_low, float(leverage))
+            r_ko = knockout.batch_total_returns(
+                price_windows, low_windows, float(leverage)
+            )
+            if include_tax:
+                r_lev = np.asarray(apply_capital_gains_tax(list(r_lev)))
+                r_ko = np.asarray(apply_capital_gains_tax(list(r_ko)))
+            returns_lev[i, j] = median(r_lev)
+            returns_ko[i, j] = median(r_ko)
+
+    return {
+        "name": ticker_data.result_dict["name"],
+        "holding_periods": holding_periods,
+        "leverages": leverages,
+        "returns_1x": returns_1x,
+        "returns_lev": returns_lev,
+        "returns_ko": returns_ko,
+        "n_trades": n_trades,
+    }
+
+
+def median_return_heatmap_plot(grid: dict[str, np.ndarray | tuple | str]) -> go.Figure:
+    """Plot the median return grid of compute_median_return_grid as heatmaps."""
+    holding_periods = list(grid["holding_periods"])
+    leverages = list(grid["leverages"])
+    # one shared, zero-centred colour scale makes the three heatmaps comparable
+    z_all = np.concatenate(
+        [grid["returns_1x"], grid["returns_lev"].ravel(), grid["returns_ko"].ravel()]
+    )
+    z_max = float(np.nanmax(np.abs(z_all))) if np.isfinite(z_all).any() else 1.0
+    customdata = np.broadcast_to(grid["n_trades"], grid["returns_lev"].shape)
+
+    fig = make_subplots(
+        rows=3,
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.06,
+        row_heights=[0.1, 0.45, 0.45],
+        subplot_titles=("Underlying (1x)", "Factor", "Knockout"),
+    )
+    hovertemplate = (
+        "Holding Period: %{x} days<br>Leverage: %{y:.0f}x<br>"
+        "Median Return: %{z:.2f}%<br>Completed Trades: %{customdata}<extra></extra>"
+    )
+    for row, z, y in (
+        (1, grid["returns_1x"][np.newaxis, :], [1.0]),
+        (2, grid["returns_lev"], leverages),
+        (3, grid["returns_ko"], leverages),
+    ):
+        fig.add_trace(
+            go.Heatmap(
+                z=z,
+                x=holding_periods,
+                y=y,
+                customdata=customdata[: len(y)],
+                coloraxis="coloraxis",
+                hovertemplate=hovertemplate,
+            ),
+            row=row,
+            col=1,
+        )
+        fig.update_yaxes(title_text="Leverage", row=row, col=1)
+    fig.update_yaxes(showticklabels=False, row=1, col=1)
+    fig.update_xaxes(title_text="Holding Period [Trading Days]", row=3, col=1)
+    fig.update_layout(
+        title=f"<span style='font-size: 24px;'>{grid['name']} Median Trade Returns</span>"
+        + "<br><span style='font-size: 16px;'>Median Return per Completed Trade by"
+        + " Leverage and Holding Period</span>",
+        coloraxis=dict(
+            colorscale="RdBu",
+            cmid=0.0,
+            cmin=-z_max,
+            cmax=z_max,
+            colorbar=dict(title="Median<br>Return [%]"),
+        ),
+        height=900,
     )
 
     return fig
