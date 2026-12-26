@@ -1,0 +1,4 @@
+# Optional Finnhub data provider (VOL_DECAY_DATA_PROVIDER=finnhub, needs a paid plan)
+-r requirements.txt
+finnhub-python==2.4.27
+python-dotenv>=1.0.0  # loads FINNHUB_API_KEY etc. from a local .env file

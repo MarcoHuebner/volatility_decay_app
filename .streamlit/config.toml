@@ -1,0 +1,15 @@
+# Streamlit configuration (also picked up by Streamlit Community Cloud)
+
+[server]
+# Keep the secure defaults explicit, so no launch flag can silently weaken them
+enableCORS = true
+enableXsrfProtection = true
+
+[client]
+# Show only the exception type + a generic message in the browser; full messages
+# and tracebacks are printed to the server console/log instead
+showErrorDetails = "type"
+
+[browser]
+# Do not send usage telemetry to Streamlit
+gatherUsageStats = false

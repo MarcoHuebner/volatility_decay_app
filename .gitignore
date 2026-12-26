@@ -1,3 +1,30 @@
-__pycache__
-.devcontainer
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+.venv/
+venv/
+*.egg-info/
+
+# Secrets / local config (never commit)
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Local scripts & data exports
 tr_export.py
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Local dev container setup (kept out of the repository)
+.devcontainer/
