@@ -2,7 +2,7 @@
 Optional Finnhub data provider (https://finnhub.io), an alternative to the default
 yfinance provider. Enable it with VOL_DECAY_DATA_PROVIDER=finnhub and FINNHUB_API_KEY
 (environment, local .env file or Streamlit secrets) after installing
-requirements-finnhub.txt.
+the "finnhub" extra (uv sync --extra finnhub).
 
 Note that Finnhub's free plan does not include historical daily candles, which the app
 needs - this provider requires a paid plan.
@@ -43,7 +43,7 @@ def finnhub_client():
     except ImportError as err:
         raise ValueError(
             "The Finnhub provider needs the finnhub-python package"
-            " (pip install -r requirements-finnhub.txt)."
+            " (uv sync --extra finnhub)."
         ) from err
     return finnhub.Client(api_key=get_api_key())
 

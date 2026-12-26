@@ -36,7 +36,7 @@ def get_setting(name: str) -> str | None:
     except Exception:
         pass
     try:
-        from dotenv import load_dotenv  # optional (requirements-finnhub.txt)
+        from dotenv import load_dotenv  # optional (finnhub extra)
 
         load_dotenv(override=False)
     except ImportError:

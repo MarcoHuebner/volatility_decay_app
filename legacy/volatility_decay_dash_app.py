@@ -2,7 +2,7 @@
 This module contains the code for the volatility decay dashboard.
 
 Required libraries:
-pip install dash dash-core-components dash-html-components dash-renderer
+pip install dash numpy
 
 assets folder: Contains style.css file for styling the dashboard
 
@@ -335,4 +335,4 @@ def update_plot(data_source, leverage, TER, LIBOR):
 
 
 if __name__ == "__main__":
-    app.run_server(debug=True)
+    app.run(debug=True)

@@ -1,0 +1,47 @@
+[project]
+name = "volatility-decay-app"
+version = "0.1.0"
+description = "Streamlit visualizations of volatility decay and the Kelly criterion"
+readme = "readme.md"
+requires-python = ">=3.12"
+dependencies = [
+    "lxml>=6.1.0", # used by yfinance to parse earnings dates
+    "numpy>=2.4.4",
+    "pandas>=3.0.2,<4",
+    "pillow>=13.0.0", # transitive (streamlit); floor for known CVEs
+    "plotly==6.6.0",
+    "prophet==1.3.0",
+    "streamlit==1.69.0",
+    "yfinance>=1.2.0",
+]
+
+[project.optional-dependencies]
+# Optional Finnhub data provider (VOL_DECAY_DATA_PROVIDER=finnhub, needs a paid plan)
+finnhub = [
+    "finnhub-python==2.4.27",
+    "python-dotenv>=1.0.0", # loads FINNHUB_API_KEY etc. from a local .env file
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0.0", "ruff==0.17.6"]
+
+[tool.uv]
+# an app, not an installable package
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "E9",  # syntax errors
+    "F",   # pyflakes
+    "B",   # bugbear
+    "I",   # import sorting
+    "UP",  # modern syntax
+    "SIM", # simplifications
+]

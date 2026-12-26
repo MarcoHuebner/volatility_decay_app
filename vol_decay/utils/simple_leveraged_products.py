@@ -1,17 +1,18 @@
 """
 Define simplified leveraged products.
 
+Both products are vectorized: total_returns() simulates many trades at once, one
+trade per row of the input arrays. Trades shorter than the holding period (still
+open) are only charged the buying transaction costs.
+
 """
 
-from abc import ABC, abstractmethod
-
 import numpy as np
-import pandas as pd
 
-from vol_decay.utils.utils import gmean, validate_inputs
+from vol_decay.utils.utils import gmean
 
 
-class SimpleLeveragedProducts(ABC):
+class SimpleLeveragedProducts:
     def __init__(
         self,
         expense_ratio: float,
@@ -19,170 +20,91 @@ class SimpleLeveragedProducts(ABC):
         hold_period: int,
         percent: float = 100.0,
     ):
+        """
+        :param expense_ratio: float, yearly expense ratio (in percent)
+        :param rel_transact_costs: float, costs for buying and selling (in percent)
+        :param hold_period: int, number of days the product is held
+        :param percent: float, scale of the percentages above and of the results
+        """
         self.expense_ratio = expense_ratio
         self.rel_transact_costs = rel_transact_costs
         self.hold_period = hold_period
         self.percent = percent
 
-    def _apply_expense_ratio(
-        self, returns: pd.Series | np.ndarray
-    ) -> pd.Series | np.ndarray:
-        return returns + gmean(-self.expense_ratio / self.percent)
+    @property
+    def daily_expense(self) -> float:
+        return gmean(-self.expense_ratio / self.percent)
 
     def _apply_transaction_costs(
-        self, returns: pd.Series | np.ndarray
-    ) -> pd.Series | np.ndarray:
-        # determine the type of returns and set the appropriate indexing method
-        if isinstance(returns, pd.Series):
-            get_item = returns.iloc
-        elif isinstance(returns, np.ndarray):
-            get_item = returns
-        else:
-            raise TypeError("returns must be either a pandas Series or a numpy ndarray")
+        self, returns: np.ndarray, charged: np.ndarray | bool = True
+    ) -> np.ndarray:
+        """
+        Subtract the buying costs from the first and, for trades that were held for
+        the full holding period, the selling costs from the last daily return.
 
-        # Apply transaction costs
-        get_item[0] -= self.rel_transact_costs / self.percent
-        if len(returns) >= self.hold_period:
-            get_item[-1] -= self.rel_transact_costs / self.percent
-
+        :param returns: np.ndarray, (n_trades, n_days) daily returns (changed in place)
+        :param charged: np.ndarray | bool, (n_trades,) which trades pay the costs
+        :return: np.ndarray, the daily returns after costs
+        """
+        costs = np.where(charged, self.rel_transact_costs / self.percent, 0.0)
+        returns[:, 0] -= costs
+        if returns.shape[1] >= self.hold_period:
+            returns[:, -1] -= costs
         return returns
 
-    def update_properties(self, **kwargs):
-        for key, value in kwargs.items():
-            setattr(self, key, value)
-
-    @abstractmethod
-    def get_daily_returns() -> pd.Series:
-        pass
+    def _total_return(self, daily_returns: np.ndarray) -> np.ndarray:
+        return (np.prod(1 + daily_returns, axis=1) - 1) * self.percent
 
 
 class SimplifiedFactor(SimpleLeveragedProducts):
-    def __init__(
-        self,
-        expense_ratio: float,
-        rel_transact_costs: float,
-        hold_period: int,
-        percent: float = 100.0,
-    ):
-        super().__init__(expense_ratio, rel_transact_costs, hold_period, percent)
-
-    def get_daily_returns(
-        self,
-        daily_returns: pd.Series,
-        daily_low_returns: pd.Series,
-        expense_ratio: float | None = None,
-        rel_transact_costs: float | None = None,
-        hold_period: int | None = None,
-        leverage: float = 1.0,
-    ) -> pd.Series:
+    def total_returns(
+        self, daily_returns: np.ndarray, daily_low_returns: np.ndarray, leverage: float
+    ) -> np.ndarray:
         """
-        Calculate the daily returns of a factor with leverage using a simplified model.
+        Total returns of factor trades using a simplified model.
 
-        :param daily_returns: pd.Series, daily returns of the underlying asset
-        :param daily_low_returns: pd.Series, daily low returns of the underlying asset
-        :param expense_ratio: float, expense ratio of the factor (in percent)
-        :param rel_transact_costs: float, relative transaction costs of the factor
-        :param hold_period: int, number of days the factor is held
+        :param daily_returns: np.ndarray, (n_trades, n_days) daily returns of the
+                              underlying (close to close)
+        :param daily_low_returns: np.ndarray, (n_trades, n_days) daily low returns of
+                                  the underlying (previous close to low)
         :param leverage: float, leverage of the factor
-        :return: pd.Series, daily returns of the factor with leverage
+        :return: np.ndarray, (n_trades,) total returns in percent
         """
-        if not isinstance(leverage, float):
-            raise TypeError("The leverage must be a float.")
-        validate_inputs(daily_returns)
-        validate_inputs(daily_low_returns)
-
-        if expense_ratio is not None:
-            self.update_properties(expense_ratio=expense_ratio)
-        if rel_transact_costs is not None:
-            self.update_properties(rel_transact_costs=rel_transact_costs)
-        if hold_period is not None:
-            self.update_properties(hold_period=hold_period)
-
-        # compute daily returns of the factor product
-        leveraged_daily_returns = self._apply_expense_ratio(daily_returns * leverage)
-
-        # get first intra-day knockout event (if it exists)
-        # add 5% safety margin for the issuer, when the knockout is triggered
-        cutoff_margin = 0.05
-        mask = (daily_low_returns.values * leverage) <= (-1 + cutoff_margin)
-
-        if mask.any():
-            # set all following returns to negative one to obtain a zero cumprod
-            # if idxmax is a "true" value (i.e. the first knockout event)
-            index = np.argmax(mask)
-            leveraged_daily_returns.iloc[index:] = -1
-        else:
-            leveraged_daily_returns = self._apply_transaction_costs(
-                leveraged_daily_returns
-            )
-
-        return leveraged_daily_returns
+        daily_returns = np.atleast_2d(daily_returns)
+        returns = daily_returns * leverage + self.daily_expense
+        # intra-day knockout, with a 5% safety margin for the issuer: a total loss
+        knocked_out = (np.atleast_2d(daily_low_returns) * leverage <= -0.95).any(axis=1)
+        returns = self._apply_transaction_costs(returns)
+        return np.where(knocked_out, -self.percent, self._total_return(returns))
 
 
 class SimplifiedKnockout(SimpleLeveragedProducts):
-    def __init__(
-        self,
-        expense_ratio: float,
-        rel_transact_costs: float,
-        hold_period: int,
-        percent: float = 100.0,
-    ):
-        super().__init__(expense_ratio, rel_transact_costs, hold_period, percent)
-
-    def get_daily_returns(
-        self,
-        price: pd.Series,
-        low_price: pd.Series,
-        expense_ratio: float | None = None,
-        rel_transact_costs: float | None = None,
-        hold_period: int | None = None,
-        initial_leverage: float = 1.0,
-    ) -> pd.Series:
+    def total_returns(
+        self, price: np.ndarray, low_price: np.ndarray, leverage: float
+    ) -> np.ndarray:
         """
-        Calculate the daily returns of a knockout product using a simplified model.
-        Working with closing prices, this supposes the knockout was bought at the
-        closing course of the first day, making zero returns on the first day.
+        Total returns of knockout trades using a simplified model. The knockout is
+        bought at the closing price of the first day (column 0), its expense ratio is
+        estimated daily.
 
-        :param price: pd.Series, price of the underlying asset
-        :param low_price: pd.Series, low price of the underlying asset
-        :param expense_ratio: float, expense ratio of the knockout product (in percent)
-        :param rel_transact_costs: float, relative transaction costs of the knockout product
-        :param hold_period: int, number of days the knockout product is held
-        :param initial_leverage: float, initial leverage factor of the knockout product
-        :return: pd.Series, daily returns of the knockout product
+        :param price: np.ndarray, (n_trades, n_days + 1) closing prices
+        :param low_price: np.ndarray, (n_trades, n_days + 1) low prices
+        :param leverage: float, initial leverage of the knockout
+        :return: np.ndarray, (n_trades,) total returns in percent
         """
-        if not isinstance(initial_leverage, float):
-            raise TypeError("The leverage must be a float.")
-        validate_inputs(price)
-        validate_inputs(low_price)
-
-        if expense_ratio is not None:
-            self.update_properties(expense_ratio=expense_ratio)
-        if rel_transact_costs is not None:
-            self.update_properties(rel_transact_costs=rel_transact_costs)
-        if hold_period is not None:
-            self.update_properties(hold_period=hold_period)
-
-        # compute knockout barrier, incl. expense ratio estimation (all contained in buy)
-        price_np = price.values
-        ko_val = price_np[0] * (1 - (1 / initial_leverage))
-
-        # compute daily returns
-        pct_change = np.diff(price_np - ko_val) / (price_np[:-1] - ko_val) + gmean(
-            -self.expense_ratio / self.percent
+        price, low_price = np.atleast_2d(price), np.atleast_2d(low_price)
+        barrier = price[:, :1] * (1 - (1 / leverage))
+        # knockout by close or intra-day low (except on the day of purchase)
+        knocked_out = ((price[:, 1:] <= barrier) | (low_price[:, 1:] <= barrier)).any(
+            axis=1
         )
-
-        # get first knockout event (if it exists) - include intra-day knockouts
-        mask = (price_np <= ko_val) | (
-            np.concatenate(([price_np[0]], low_price.values[1:])) <= ko_val
-        )
-
-        if mask.any():
-            # set all following returns to negative one to obtain a zero cumprod
-            # if idxmax is a "true" value (i.e. the first knockout event)
-            index = np.argmax(mask)
-            pct_change[index:] = -1
-        else:
-            pct_change = self._apply_transaction_costs(pct_change)
-
-        return pd.Series(pct_change, index=price.index[1:])
+        # returns[:, i] is the move from price[:, i] to price[:, i + 1]; a close at
+        # the barrier divides by zero, but such trades are knocked out (-100%) anyway
+        with np.errstate(divide="ignore", invalid="ignore"):
+            returns = (
+                np.diff(price - barrier, axis=1) / (price[:, :-1] - barrier)
+                + self.daily_expense
+            )
+            returns = self._apply_transaction_costs(returns, charged=~knocked_out)
+            total = self._total_return(returns)
+        return np.where(knocked_out, -self.percent, total)

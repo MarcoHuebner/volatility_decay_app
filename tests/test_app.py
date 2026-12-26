@@ -20,8 +20,9 @@ def test_app_renders_without_exceptions(fake_yfinance):
     at = run_app()
     assert not at.exception
     assert not at.error
-    # Kelly tab: 2 plots, Investments tab: ticker + derivatives + calibration plot
-    assert len(at.get("plotly_chart")) == 5
+    # Kelly tab: 2 plots, Investments tab: ticker, derivatives, calibration and
+    # median return heatmap plot
+    assert len(at.get("plotly_chart")) == 6
     # headline risk metrics are shown as tiles above the ticker chart
     assert [m.label for m in at.metric] == [
         "Kelly Leverage Factor",
@@ -50,7 +51,7 @@ def test_ticker_with_less_than_five_years_works(fake_yfinance):
     at.text_input[0].set_value("YOUNG").run()
     assert not at.exception
     assert not at.error
-    assert len(at.get("plotly_chart")) == 5
+    assert len(at.get("plotly_chart")) == 6
 
 
 def test_unknown_ticker_shows_friendly_error(fake_yfinance):
