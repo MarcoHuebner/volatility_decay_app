@@ -200,10 +200,11 @@ class SimplifiedKnockout(SimpleLeveragedProducts):
         )
 
         if mask.any():
-            # set all following returns to negative one to obtain a zero cumprod
-            # if idxmax is a "true" value (i.e. the first knockout event)
+            # mask refers to prices, pct_change[i] to the move from price i to
+            # i + 1: a knockout at price index k makes pct_change[k - 1] (the move
+            # into the knockout day) and all following returns a total loss
             index = np.argmax(mask)
-            pct_change[index:] = -1
+            pct_change[max(index - 1, 0) :] = -1
         else:
             pct_change = self._apply_transaction_costs(pct_change)
 
@@ -230,8 +231,8 @@ class SimplifiedKnockout(SimpleLeveragedProducts):
         mask = (price <= ko_val) | (lows <= ko_val)
         knocked_out = mask.any(axis=1)
         first = np.argmax(mask, axis=1)
-        # same as get_daily_returns: returns from the knockout index on are -1
-        after_ko = np.arange(pct_change.shape[1]) >= first[:, np.newaxis]
+        # same as get_daily_returns: total loss from the move into the knockout day
+        after_ko = np.arange(pct_change.shape[1]) >= (first[:, np.newaxis] - 1)
         pct_change = np.where(knocked_out[:, np.newaxis] & after_ko, -1.0, pct_change)
         # transaction costs only apply to trades without a knockout
         costs = np.where(knocked_out, 0.0, self.rel_transact_costs / self.percent)
