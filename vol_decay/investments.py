@@ -11,13 +11,18 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from vol_decay import constants
-from vol_decay.utils.data_and_forecast import fetch_ticker_data, get_prophet_forecast
+from vol_decay.utils.data_and_forecast import get_prophet_forecast, load_ticker_data
 from vol_decay.utils.kelly_calculations import kelly_crit, kelly_leverage
 from vol_decay.utils.simple_leveraged_products import (
     SimplifiedFactor,
     SimplifiedKnockout,
 )
-from vol_decay.utils.utils import performance_cumprod, plot_earnings_dates, xaxis_slider
+from vol_decay.utils.utils import (
+    apply_capital_gains_tax,
+    performance_cumprod,
+    plot_earnings_dates,
+    xaxis_slider,
+)
 
 # define colours, loosely related to the streamlit default colours
 # https://discuss.streamlit.io/t/access-streamlit-default-color-palette/35737
@@ -25,7 +30,6 @@ ST_BLUE = "#83c9ff"
 ST_DARK_BLUE = "#0068c9"
 ST_DARKER_BLUE = "#0054a3"
 ST_RED = "#ff2b2b"
-ST_LIGHT_RED = "#ff8c8c"
 ST_GREEN = "#21c354"
 
 
@@ -34,7 +38,7 @@ class InvestmentData:
         # define the ticker and fetch the data
         self.ticker = ticker
         self.risk_free_rate_for_ticker = risk_free_rate_for_ticker
-        self.result_dict = fetch_ticker_data(ticker)
+        self.result_dict = load_ticker_data(ticker)
         # compute more specific and re-used data
         self.price = self.result_dict["price"].tail(constants.five_years)
         self.low = self.result_dict["low"].tail(constants.five_years)
@@ -42,10 +46,11 @@ class InvestmentData:
         self.pct_change_low = (
             (self.low - self.price.shift(1)) / self.price.shift(1)
         ).dropna()[self.pct_change.index]
-        # get earnings if not None (e.g. for indices)
+        # get earnings if available (None e.g. for indices); only the dates are used
+        earnings = self.result_dict["earnings"]
         self.earnings = (
-            self.result_dict["earnings"]["Reported EPS"]
-            if self.result_dict["earnings"] is not None
+            pd.Series(index=earnings.index, dtype="float64")
+            if earnings is not None and len(earnings.index) > 0
             else None
         )
 
@@ -177,20 +182,6 @@ def update_ticker_plot(ticker: str, risk_free_rate_for_ticker: float) -> go.Figu
             line=dict(color=ST_RED, dash="dot"),
         )
     )
-    # add garch volatility
-    fig.add_trace(
-        go.Scatter(
-            x=[ticker_data.result_dict["ann_volatility"].index[0]],
-            y=[ticker_data.result_dict["ann_volatility"].min()],
-            mode="text",
-            name="GARCH Forecast Volatility",
-            text=["Discontinued, see source code."],
-            textfont=dict(size=10, color=ST_LIGHT_RED),
-            textposition="top right",
-            yaxis="y2",
-            visible="legendonly",
-        )
-    )
     # add daily percentage change
     fig.add_trace(
         go.Scatter(
@@ -207,36 +198,10 @@ def update_ticker_plot(ticker: str, risk_free_rate_for_ticker: float) -> go.Figu
         # add earnings dates
         fig = plot_earnings_dates(ticker_data.earnings, ticker_data.price, fig)
 
-    # calculate the Kelly Criterion with maximum of the three volatilities
-    average_vol_30d = ticker_data.result_dict["30_d_volatility_vix"].iloc[-52:].mean()
-    average_daily_return = (
-        ticker_data.pct_change.iloc[-constants.five_years :].mean() * 100
-    )
-    max_vol = max(
-        ticker_data.result_dict["ann_volatility"].iloc[-1],
-        # result_dict["garch_volatility"].iloc[-1],
-        average_vol_30d,
-    )
-    # add a safety margin of -2% ann. return and +3% ann. volatility
-    safety_return = -2
-    safety_vol = 3
-    kelly = kelly_crit(
-        average_daily_return * constants.trading_days + safety_return,
-        risk_free_rate_for_ticker,
-        max_vol + safety_vol,
-    )
-    # calculate the leverage factor for 20% volatility
-    lev_20 = 20 / ticker_data.result_dict["ann_volatility"].iloc[-1]
-    # calculate the Percentage at Risk (PaR)
-    par_5, par_1 = ticker_data.get_par()
-
     # update layout
     fig.update_layout(
-        title=f"<span style='font-size: 24px;'>Current Price and"
-        + f" Volatility of {ticker_data.result_dict['name']}</span><br>"
-        + f"<span style='font-size: 16px;'>Kelly Leverage Factor: {kelly:.2f}"
-        + f" - Leverage @20% Volatility: {lev_20:.2f}"
-        + f" - Current 1%/5% PaR (past 2y): {par_1:.2f}%/{par_5:.2f}%</span>",
+        title="<span style='font-size: 24px;'>Current Price and"
+        + f" Volatility of {ticker_data.result_dict['name']}</span>",
         hovermode="x unified",
         yaxis=dict(
             title="Closing Prices",
@@ -271,6 +236,43 @@ def update_ticker_plot(ticker: str, risk_free_rate_for_ticker: float) -> go.Figu
     return fig
 
 
+def get_ticker_metrics(
+    ticker: str, risk_free_rate_for_ticker: float
+) -> dict[str, float]:
+    """
+    Compute the headline risk metrics of a ticker.
+
+    :param ticker: str, ticker symbol
+    :param risk_free_rate_for_ticker: float, yearly risk free rate in percent
+    :return: dict, Kelly leverage factor, leverage for 20% annualized volatility and
+             the worst 1% / 5% daily returns (PaR, in percent) of the past five years
+    """
+    ticker_data = InvestmentData(ticker, risk_free_rate_for_ticker)
+    result_dict = ticker_data.result_dict
+    # calculate the Kelly Criterion with the maximum of the two volatility estimates
+    average_vol_30d = result_dict["30_d_volatility_vix"].iloc[-52:].mean()
+    average_daily_return = (
+        ticker_data.pct_change.iloc[-constants.five_years :].mean() * 100
+    )
+    max_vol = max(result_dict["ann_volatility"].iloc[-1], average_vol_30d)
+    kelly = kelly_crit(
+        average_daily_return * constants.trading_days + constants.kelly_safety_return,
+        risk_free_rate_for_ticker,
+        max_vol + constants.kelly_safety_vol,
+    )
+    # calculate the leverage factor for 20% volatility
+    lev_20 = 20 / result_dict["ann_volatility"].iloc[-1]
+    # calculate the Percentage at Risk (PaR), converted from fractions to percent
+    par_5, par_1 = ticker_data.get_par()
+
+    return {
+        "kelly": float(kelly),
+        "lev_20": float(lev_20),
+        "par_1": float(par_1 * 100),
+        "par_5": float(par_5 * 100),
+    }
+
+
 def get_derivatives_data(
     ticker: str,
     risk_free_rate_for_ticker: float,
@@ -299,6 +301,9 @@ def get_derivatives_data(
     ).tail(constants.five_years)
     # get days on which the kelly criterion was > leverage_signal
     dates_iloc = np.where(kelly_lev > leverage_signal)[0]
+    # trades whose holding period has not ended yet are still shown in the plots,
+    # but excluded from the aggregated statistics (win ratio, reward)
+    completed = dates_iloc + holding_period <= len(ticker_data.pct_change)
     # add leverage and dates to the return dictionary
     data_dict["kelly_lev"] = kelly_lev
     data_dict["dates_iloc"] = dates_iloc
@@ -332,15 +337,12 @@ def get_derivatives_data(
         ]
         returns_ko = [
             performance_cumprod(
-                # assume that the knockout is bought during the day for
-                # the closing price of the previous day
+                # pct_change.iloc[date] is the return from price.iloc[date] to
+                # price.iloc[date + 1], so the factor above is bought at the close of
+                # price.iloc[date] - buy the knockout at the very same close
                 knockout.get_daily_returns(
-                    ticker_data.price.iloc[
-                        max(date - 1, dates_iloc[0]) : date + holding_period
-                    ],
-                    ticker_data.low.iloc[
-                        max(date - 1, dates_iloc[0]) : date + holding_period
-                    ],
+                    ticker_data.price.iloc[date : date + holding_period + 1],
+                    ticker_data.low.iloc[date : date + holding_period + 1],
                     initial_leverage=leverage,
                 )
             )
@@ -348,14 +350,9 @@ def get_derivatives_data(
         ]
 
         if include_tax:
-            # define tax rate
-            tax = 0.25
-            solidary_tax = 0.01375
-            remaining_gain = 1 - (tax + solidary_tax)
-            # add tax on profits
-            returns_lev = [r if r < 0 else r * remaining_gain for r in returns_lev]
-            returns_ko = [r if r < 0 else r * remaining_gain for r in returns_ko]
-            returns_lev = [r if r < 0 else r * remaining_gain for r in returns_lev]
+            # tax on profits only
+            returns_lev = apply_capital_gains_tax(returns_lev)
+            returns_ko = apply_capital_gains_tax(returns_ko)
 
         # pre-compute quantities to simplify the code and catch division by zero
         def avg_return(returns: list[float]) -> float:
@@ -363,17 +360,20 @@ def get_derivatives_data(
                 raise ValueError("returns contains NaN values")
             return sum(returns) / max(len(returns), 1)
 
-        pos_returns_ko = [r for r in returns_ko if r > 0]
+        # aggregate statistics only over completed trades
+        closed_ko = [r for r, done in zip(returns_ko, completed, strict=True) if done]
+        closed_f = [r for r, done in zip(returns_lev, completed, strict=True) if done]
+        pos_returns_ko = [r for r in closed_ko if r > 0]
         avg_win_ko = avg_return(pos_returns_ko)
-        neg_returns_ko = [r for r in returns_ko if r <= 0]
+        neg_returns_ko = [r for r in closed_ko if r <= 0]
         avg_loss_ko = avg_return(neg_returns_ko)
-        pos_returns_f = [r for r in returns_lev if r > 0]
+        pos_returns_f = [r for r in closed_f if r > 0]
         avg_win_f = avg_return(pos_returns_f)
-        neg_returns_f = [r for r in returns_lev if r <= 0]
+        neg_returns_f = [r for r in closed_f if r <= 0]
         avg_loss_f = avg_return(neg_returns_f)
         # calculate win ratios and reward ratios
-        win_ratio_ko = len(pos_returns_ko) / max(len(returns_ko), 1) * 100
-        win_ratio_f = len(pos_returns_f) / max(len(returns_lev), 1) * 100
+        win_ratio_ko = len(pos_returns_ko) / max(len(closed_ko), 1) * 100
+        win_ratio_f = len(pos_returns_f) / max(len(closed_f), 1) * 100
         reward_ko = avg_win_ko / max(abs(avg_loss_ko), 0.001)
         reward_f = avg_win_f / max(abs(avg_loss_f), 0.001)
 
@@ -386,13 +386,16 @@ def get_derivatives_data(
     data_dict["win_ratio_f"] = win_ratio_f
     data_dict["reward_ko"] = reward_ko
     data_dict["reward_f"] = reward_f
+    data_dict["n_completed"] = int(completed.sum())
 
     # calculate opacities based on comparison of returns
     opacities_lev = [
-        0.3 if lev <= ko else 1.0 for lev, ko in zip(returns_lev, returns_ko)
+        0.3 if lev <= ko else 1.0
+        for lev, ko in zip(returns_lev, returns_ko, strict=True)
     ]
     opacities_ko = [
-        0.3 if ko < lev else 1.0 for lev, ko in zip(returns_lev, returns_ko)
+        0.3 if ko < lev else 1.0
+        for lev, ko in zip(returns_lev, returns_ko, strict=True)
     ]
 
     # add opacities to the return dictionary
@@ -439,7 +442,7 @@ def update_derivatives_performance_plot(
     )
     # add forecast with uncertainty bands
     fig = forecast_band_plot(fig, forecast_current, ST_DARKER_BLUE, "Current Forecast")
-    fig = forecast_band_plot(fig, forecast_old, ST_DARKER_BLUE, "Previous Forecast")
+    fig = forecast_band_plot(fig, forecast_old, ST_DARK_BLUE, "Previous Forecast")
     # add unleveraged returns
     fig.add_trace(
         go.Scatter(

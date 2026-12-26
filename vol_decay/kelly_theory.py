@@ -35,7 +35,7 @@ data = [
             constants.lev_r,
             cagr_underlying,
             constants.exp_r,
-            constants.libor,
+            constants.borrow_rate,
             volatility_undr,
         ),
         zmax=zmax,
@@ -53,7 +53,7 @@ data_contour = [
             constants.lev_r,
             cagr_underlying,
             constants.exp_r,
-            constants.libor,
+            constants.borrow_rate,
             volatility_undr,
         ),
         zmax=zmax,
@@ -66,18 +66,18 @@ data_contour = [
 
 
 def update_plot(
-    data_source: str, leverage: float, TER: float, LIBOR: float
+    data_source: str, leverage: float, TER: float, borrow_rate: float
 ) -> go.Figure:
     # rescale the leverage factor
     leverage /= 100
     # update data
     if data_source == "Heatmap":
-        fig = go.FigureWidget(data=data)
+        fig = go.Figure(data=data)
     else:
-        fig = go.FigureWidget(data=data_contour)
+        fig = go.Figure(data=data_contour)
     # write data to figure
     fig.data[0].z = leveraged_return_mesh(
-        leverage, cagr_underlying, TER, LIBOR, volatility_undr
+        leverage, cagr_underlying, TER, borrow_rate, volatility_undr
     )
     # update layout
     fig.update_layout(
@@ -134,9 +134,9 @@ data_f_contour = [
 def update_kelly_plot(data_source: str, risk_free_rate: float) -> go.Figure:
     # update data
     if data_source == "Heatmap":
-        fig = go.FigureWidget(data=data_f)
+        fig = go.Figure(data=data_f)
     else:
-        fig = go.FigureWidget(data=data_f_contour)
+        fig = go.Figure(data=data_f_contour)
     # write data to figure
     fig.data[0].z = kelly_crit_mesh(
         cagr_f_underlying, risk_free_rate, volatility_f_undr
