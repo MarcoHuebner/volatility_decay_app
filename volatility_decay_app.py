@@ -320,7 +320,7 @@ def render_investments_tab(risk_free_rate: float) -> None:
         # Slider for the leverage of the derivatives
         derivative_leverage = col_left.slider(
             "Leverage of the Derivatives",
-            min_value=0.0,
+            min_value=1.0,
             max_value=10.0,
             value=3.0,
             step=0.25,

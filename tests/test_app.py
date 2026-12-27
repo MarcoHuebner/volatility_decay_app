@@ -77,3 +77,13 @@ def test_screener_loads_on_button_press(fake_yfinance):
     assert not at.error
     assert any("Data fetched successfully" in s.value for s in at.success)
     assert len(at.dataframe) > 0
+
+
+def test_smallest_derivative_leverage_works(fake_yfinance):
+    # a leverage of 0 used to divide by zero in the knockout barrier
+    at = run_app()
+    slider = next(s for s in at.slider if s.label == "Leverage of the Derivatives")
+    slider.set_value(slider.min).run()
+    assert not at.exception
+    assert not at.error
+    assert len(at.get("plotly_chart")) == 6
