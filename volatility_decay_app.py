@@ -422,6 +422,13 @@ def render_investments_tab(risk_free_rate: float) -> None:
         st.info("No completed trades for the current Kelly leverage signal.")
         return
     st.plotly_chart(median_return_heatmap_plot(grid))
+    st.info(
+        "**How to read this backtest:** Signals on consecutive days start heavily"
+        " overlapping trades, so there are far fewer independent observations than"
+        " trades, especially for long holding periods. The best cells are picked in"
+        " hindsight from the past five years of a single asset and are no forecast.",
+        icon="ℹ️",
+    )
 
 
 def render_screener_tab(risk_free_rate: float) -> None:

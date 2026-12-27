@@ -33,6 +33,8 @@ def test_app_renders_without_exceptions(fake_yfinance):
     assert at.metric[2].value.endswith("%") and at.metric[2].value.startswith("-")
     # the shared risk free rate lives in the sidebar
     assert at.sidebar.slider[0].label.startswith("Risk Free Yearly Return")
+    # the heatmaps come with a note on the limits of the backtest
+    assert any("How to read this backtest" in info.value for info in at.info)
     # the screener only downloads data on demand
     assert any("Press the button" in info.value for info in at.info)
 
