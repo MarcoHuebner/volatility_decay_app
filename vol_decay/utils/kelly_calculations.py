@@ -6,6 +6,7 @@ Kelly criterion calculations for different levels of complexity data.
 import numpy as np
 import pandas as pd
 
+from vol_decay import constants
 from vol_decay.utils.utils import gmean, validate_inputs
 
 pct = 100.0
@@ -79,13 +80,14 @@ def kelly_leverage(
     safety_margin: bool = True,
 ) -> pd.Series:
     """
-    Compute the Kelly leverage fraction for a given time window based on the
-    past 60 day returns and 60 day volatility.
+    Compute the rolling Kelly leverage fraction based on the returns and the
+    volatility of the past time_window days.
 
     :param daily_returns: pd.Series, daily returns of the underlying asset
     :param yearly_risk_free: float, yearly risk-free rate in percent
     :param time_window: int, time window for the rolling average
-    :param safety_margin: bool, whether to apply safety margins to the returns and volatility
+    :param safety_margin: bool, whether to apply the yearly safety margins to the
+                          returns and volatility (scaled to the time window)
     :return: pd.Series, Kelly leverage fraction
     """
     validate_inputs(daily_returns)
@@ -101,8 +103,13 @@ def kelly_leverage(
 
     # add safety margins (underestimation of returns, overestimation of volatility)
     if safety_margin:
-        rolling_returns_estimate = rolling_returns_estimate - 0.02
-        rolling_volatility_estimate = rolling_volatility_estimate + 0.03
+        years = time_window / constants.trading_days
+        rolling_returns_estimate = (
+            rolling_returns_estimate + constants.kelly_safety_return / pct * years
+        )
+        rolling_volatility_estimate = (
+            rolling_volatility_estimate + constants.kelly_safety_vol / pct * years**0.5
+        )
         rolling_volatility_estimate = rolling_volatility_estimate.clip(lower=0.0001)
 
     # calculate the Kelly leverage fraction

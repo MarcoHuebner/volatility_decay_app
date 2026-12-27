@@ -23,6 +23,19 @@ ST_RED = "#ff2b2b"
 ST_GREEN = "#21c354"
 
 
+def make_room_for_third_axis(fig: go.Figure) -> go.Figure:
+    """
+    Place the third y-axis to the right of the second one (incl. its title) and the
+    legend below the range slider, so that they do not overlap at any figure width.
+    """
+    return fig.update_layout(
+        yaxis3=dict(anchor="free", position=1.0, autoshift=True, shift=8),
+        margin=dict(r=140, b=10),
+        legend=dict(orientation="h", yref="container", y=0.0, yanchor="bottom", x=0.0),
+        height=550,
+    )
+
+
 def forecast_band_plot(
     fig: go.Figure, forecast: pd.DataFrame, color: str, name: str
 ) -> go.Figure:
@@ -174,19 +187,13 @@ def update_ticker_plot(ticker: str, risk_free_rate_for_ticker: float) -> go.Figu
             title="Daily Returns [%]",
             side="right",
             overlaying="y",
-            position=0.96,
             title_font=dict(color=ST_GREEN),
             hoverformat=".2f",
             fixedrange=False,
         ),
         xaxis=xaxis_slider(ticker_data.price),
     )
-    # update x width
-    fig.update_xaxes(
-        domain=[0.0, 0.89],
-    )
-
-    return fig
+    return make_room_for_third_axis(fig)
 
 
 def trade_opacities(data: DerivativesData) -> tuple[np.ndarray, np.ndarray]:
@@ -356,19 +363,13 @@ def update_derivatives_performance_plot(
             title="Proposed Leverage Factor",
             side="right",
             overlaying="y",
-            position=0.96,
             title_font=dict(color=ST_RED),
             hoverformat=".2f",
             fixedrange=False,
         ),
         xaxis=xaxis_slider(price),
     )
-    # update x width
-    fig.update_xaxes(
-        domain=[0.0, 0.89],
-    )
-
-    return fig
+    return make_room_for_third_axis(fig)
 
 
 def update_derivates_calibration_plot(

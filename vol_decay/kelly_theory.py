@@ -42,7 +42,11 @@ data = [
         zmid=0,
         zmin=zmin,
         colorscale="RdBu",
-        colorbar=dict(title=dict(text="Outperformance LETF over Unleveraged ETF [%]")),
+        colorbar=dict(
+            title=dict(
+                text="Outperformance LETF over Unleveraged ETF [%]", side="right"
+            )
+        ),
     )
 ]
 data_contour = [
@@ -60,7 +64,11 @@ data_contour = [
         zmid=0,
         zmin=zmin,
         colorscale="RdBu",
-        colorbar=dict(title=dict(text="Outperformance LETF over Unleveraged ETF [%]")),
+        colorbar=dict(
+            title=dict(
+                text="Outperformance LETF over Unleveraged ETF [%]", side="right"
+            )
+        ),
     )
 ]
 
@@ -112,7 +120,7 @@ data_f = [
         zmid=1,
         zmax=zmax_f,
         colorscale="RdylGn_r",
-        colorbar=dict(title=dict(text="Ideal Leverage Factor")),
+        colorbar=dict(title=dict(text="Ideal Leverage Factor", side="right")),
     )
 ]
 data_f_contour = [
@@ -126,7 +134,7 @@ data_f_contour = [
         zmid=1,
         zmax=zmax_f,
         colorscale="RdylGn_r",
-        colorbar=dict(title=dict(text="Ideal Leverage Factor")),
+        colorbar=dict(title=dict(text="Ideal Leverage Factor", side="right")),
     )
 ]
 

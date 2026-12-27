@@ -213,7 +213,7 @@ def render_ticker_metrics(metrics: dict[str, float]) -> None:
         f"{metrics['kelly']:.2f}x",
         help="Kelly optimal leverage from the past five years' average return and"
         " the larger of the current yearly and average 30-day volatility, with"
-        " safety margins of -2% return and +3% volatility.",
+        " yearly safety margins of -2% return and +3% volatility.",
         border=True,
     )
     col2.metric(
@@ -320,7 +320,7 @@ def render_investments_tab(risk_free_rate: float) -> None:
         # Slider for the leverage of the derivatives
         derivative_leverage = col_left.slider(
             "Leverage of the Derivatives",
-            min_value=0.0,
+            min_value=1.0,
             max_value=10.0,
             value=3.0,
             step=0.25,
@@ -422,6 +422,13 @@ def render_investments_tab(risk_free_rate: float) -> None:
         st.info("No completed trades for the current Kelly leverage signal.")
         return
     st.plotly_chart(median_return_heatmap_plot(grid))
+    st.info(
+        "**How to read this backtest:** Signals on consecutive days start heavily"
+        " overlapping trades, so there are far fewer independent observations than"
+        " trades, especially for long holding periods. The best cells are picked in"
+        " hindsight from the past five years of a single asset and are no forecast.",
+        icon="ℹ️",
+    )
 
 
 def render_screener_tab(risk_free_rate: float) -> None:

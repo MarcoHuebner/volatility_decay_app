@@ -1,7 +1,9 @@
+import numpy as np
 import pandas as pd
 import pytest
 
-from vol_decay.utils.kelly_calculations import kelly_crit
+from vol_decay import constants
+from vol_decay.utils.kelly_calculations import kelly_crit, kelly_leverage
 
 
 # calculate Kelly Criterion for regular (mixed) inputs
@@ -87,3 +89,19 @@ def test_kelly_crit_non_equal_lengths():
     yearly_volatility = pd.Series([5.0, 4.0])
     with pytest.raises(ValueError, match="All inputs must have the same length"):
         kelly_crit(yearly_er, yearly_risk_free, yearly_volatility)
+
+
+# the safety margins are yearly values, independent of the look-back window
+@pytest.mark.parametrize("time_window", [20, 60, 252])
+def test_kelly_leverage_uses_yearly_safety_margins(time_window):
+    rng = np.random.default_rng(0)
+    returns = pd.Series(rng.normal(0.001, 0.01, 300))
+    leverage = kelly_leverage(returns, yearly_risk_free=0.0, time_window=time_window)
+    # the current day is excluded from the estimates
+    past = returns.iloc[-time_window - 1 : -1]
+    expected = kelly_crit(
+        past.mean() * constants.trading_days * 100 + constants.kelly_safety_return,
+        0.0,
+        past.std() * constants.trading_days**0.5 * 100 + constants.kelly_safety_vol,
+    )
+    assert leverage.iloc[-1] == pytest.approx(expected)

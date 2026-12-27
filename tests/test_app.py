@@ -33,6 +33,8 @@ def test_app_renders_without_exceptions(fake_yfinance):
     assert at.metric[2].value.endswith("%") and at.metric[2].value.startswith("-")
     # the shared risk free rate lives in the sidebar
     assert at.sidebar.slider[0].label.startswith("Risk Free Yearly Return")
+    # the heatmaps come with a note on the limits of the backtest
+    assert any("How to read this backtest" in info.value for info in at.info)
     # the screener only downloads data on demand
     assert any("Press the button" in info.value for info in at.info)
 
@@ -77,3 +79,13 @@ def test_screener_loads_on_button_press(fake_yfinance):
     assert not at.error
     assert any("Data fetched successfully" in s.value for s in at.success)
     assert len(at.dataframe) > 0
+
+
+def test_smallest_derivative_leverage_works(fake_yfinance):
+    # a leverage of 0 used to divide by zero in the knockout barrier
+    at = run_app()
+    slider = next(s for s in at.slider if s.label == "Leverage of the Derivatives")
+    slider.set_value(slider.min).run()
+    assert not at.exception
+    assert not at.error
+    assert len(at.get("plotly_chart")) == 6
