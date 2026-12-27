@@ -3,6 +3,8 @@ name = "volatility-decay-app"
 version = "0.1.0"
 description = "Streamlit visualizations of volatility decay and the Kelly criterion"
 readme = "readme.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "lxml>=6.1.0", # used by yfinance to parse earnings dates

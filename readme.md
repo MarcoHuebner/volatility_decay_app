@@ -39,3 +39,7 @@ The initial Dash version is kept for reference in `legacy/volatility_decay_dash_
 ### Updating the asset list
 
 The stock universe of the screener is defined in `assets/symbols_list.txt` as a space-separated list of Yahoo Finance ticker symbols. Edit this file to add or remove assets; symbols without data are skipped.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
