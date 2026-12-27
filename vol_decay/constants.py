@@ -11,7 +11,8 @@ five_years = 5 * trading_days
 # minimum price history for a ticker: one year of volatility + one day of returns
 min_history = trading_days + 2
 
-# safety margins for the Kelly criterion of a ticker: -2% ann. return, +3% ann. vol.
+# yearly safety margins for the Kelly criterion of a ticker (in percent), scaled to
+# the look-back window for the rolling Kelly leverage
 kelly_safety_return = -2.0
 kelly_safety_vol = 3.0
 

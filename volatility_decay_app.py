@@ -213,7 +213,7 @@ def render_ticker_metrics(metrics: dict[str, float]) -> None:
         f"{metrics['kelly']:.2f}x",
         help="Kelly optimal leverage from the past five years' average return and"
         " the larger of the current yearly and average 30-day volatility, with"
-        " safety margins of -2% return and +3% volatility.",
+        " yearly safety margins of -2% return and +3% volatility.",
         border=True,
     )
     col2.metric(
