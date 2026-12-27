@@ -38,4 +38,4 @@ The initial Dash version is kept for reference in `legacy/volatility_decay_dash_
 
 ### Updating the asset list
 
-For updating the list of currently tradeable assets using TradeRepublic, the `tr_export.py` script can be used, which further requires `selenium` (as stated in the docstring).
+The stock universe of the screener is defined in `assets/symbols_list.txt` as a space-separated list of Yahoo Finance ticker symbols. Edit this file to add or remove assets; symbols without data are skipped.
